@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <meta charset="utf-8"/>
+  <title>
+   TT2 Raid Analyzer
+  </title>
+  <style>
+   /* layout and theme */
+body{margin:0;background:#1e1f22;color:#eee;font:14px Segoe UI,Arial}
+.wrap{max-width:1700px;margin:10px auto;padding:8px}
+.drop{border:2px dashed #666;padding:16px;text-align:center;border-radius:10px;background:#2b2d31;cursor:pointer}
+input{display:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+table{width:100%;border-collapse:collapse;background:#2b2d31}
+th{background:#313338;padding:6px}
+td{padding:4px 6px}
+tr:nth-child(odd){background:rgba(255,255,255,.03)}
+.bar{height:4px;background:#191b20;border-radius:99px;overflow:hidden}
+.fill{height:100%;background:#5865F2}
+.r{text-align:right}.c{text-align:center}
+.badge{padding:2px 8px;border-radius:999px;font-weight:bold}
+.green{background:#2f6f4f;color:#6cff9b}
+.yellow{background:#6d6220;color:#ffe35a}
+.orange{background:#6d4518;color:#ffb347}
+.red{background:#6a2a2a;color:#ff6666}
+  </style>
+ </head>
+ <body>
+  <div class="wrap">
+   <label class="drop">
+    <input accept=".csv" id="f" type="file"/>
+    <b>
+     Drop .csv or click here
+    </b>
+   </label>
+   <div id="info" style="margin:8px 0">
+   </div>
+   <div class="grid">
+    <table>
+     <thead>
+      <tr>
+       <th>
+        #
+       </th>
+       <th>
+        Player
+       </th>
+       <th>
+        Atk
+       </th>
+       <th>
+        Att.
+       </th>
+       <th>
+        Raw Avg
+       </th>
+       <th>
+        Eff. Avg
+       </th>
+       <th>
+        Damage
+       </th>
+       <th>
+        Off-Strat
+       </th>
+      </tr>
+     </thead>
+     <tbody id="l">
+     </tbody>
+    </table>
+    <table>
+     <thead>
+      <tr>
+       <th>
+        #
+       </th>
+       <th>
+        Player
+       </th>
+       <th>
+        Atk
+       </th>
+       <th>
+        Att.
+       </th>
+       <th>
+        Raw Avg
+       </th>
+       <th>
+        Eff. Avg
+       </th>
+       <th>
+        Damage
+       </th>
+       <th>
+        Off-Strat
+       </th>
+      </tr>
+     </thead>
+     <tbody id="r">
+     </tbody>
+    </table>
+   </div>
+  </div>
+  <script>
+
+// =======================================================
+// Parser below
+// =======================================================
+
+// File input
+
+const file=document.getElementById('f');
+file.onchange=e=>e.target.files[0].text().then(parse);
+
+// Parse CSV
+function parseCSV(text){
+ let rows=[],row=[],cell="",q=false;
+ for(let i=0;i<text.length;i++){
+   const ch=text[i];
+   if(ch=='"'){
+      if(q && text[i+1]=='"'){cell+='"';i++;}
+      else q=!q;
+   }else if(ch==',' && !q){row.push(cell);cell="";}
+   else if((ch=='\n'||ch=='\r') && !q){
+      if(ch=='\r'&&text[i+1]=='\n')i++;
+      row.push(cell);rows.push(row);row=[];cell="";
+   }else cell+=ch;
+ }
+ if(cell.length||row.length){row.push(cell);rows.push(row);}
+ return rows;
+}
+// Return column index by header name
+function idx(h,n){return h.indexOf(n);}
+// Format damage values (M/B/T)
+function fmt(n){
+ n=Number(n)||0;
+ if(n>=1e12)return (n/1e12).toFixed(2)+'T';
+ if(n>=1e9)return (n/1e9).toFixed(2)+'B';
+ if(n>=1e6)return (n/1e6).toFixed(2)+'M';
+ return n.toString();
+}
+
+// Attendance afterglow
+function attBadge(v){
+  return v>=75
+    ? `<span class="badge green">${v.toFixed(0)}%</span>`
+    : `<span class="badge red">${v.toFixed(0)}%</span>`;
+}
+// Off-strat afterglow
+function offBadge(v,dmg){
+  let cls="green";
+  if(v<=0.30) cls="green";
+  else if(v<=1.00) cls="yellow";
+  else if(v<=2.00) cls="orange";
+  else cls="red";
+  return `<span class="badge ${cls}">${v.toFixed(2)}% (${fmt(dmg)})</span>`;
+}
+
+// Main parser and renderer
+function parse(txt){
+ const rows=parseCSV(txt).filter(r=>r.length>1);
+ const h=rows.shift();
+ const I={
+  player:idx(h,'Player'),
+  id:idx(h,'ID'),
+  atk:idx(h,'Attacks'),
+  att:idx(h,'Attendance'),
+  raw:idx(h,'RawDamage'),
+  rawavg:idx(h,'RawAverage'),
+  effavg:idx(h,'EffectiveAverage'),
+  offdmg:idx(h,'OffStratDamage'),
+  off:idx(h,'OffStartPerCent')
+ };
+ const players=[];
+ for(const r of rows){
+   let name=(r[I.player]||'').trim();
+   let id=(r[I.id]||'').trim();
+   let atk=r[I.atk];
+   let att=r[I.att];
+   let raw=r[I.raw];
+   let rawavg=r[I.rawavg];
+   let effavg=r[I.effavg];
+   let offdmg=r[I.offdmg];
+   let off=r[I.off];
+
+// Handle malformed rows like:
+// Filter for irregular tables (when attendance messes with column segregation)
+   if(r.length>h.length && (r[0]||'').trim()==='Attendance'){
+      name=(r[2]||'').trim();
+      id=(r[3]||'').trim();
+      atk=r[4];
+      att=r[5];
+      raw=r[6];
+      offdmg=r[r.length-2];
+      off=r[r.length-1];
+   }
+
+   if(!id||!name) continue;
+
+   raw=Number(String(raw).replace(/,/g,''))||0;
+   rawavg=Number(String(rawavg).replace(/,/g,''))||0;
+   effavg=Number(String(effavg).replace(/,/g,''))||0;
+   offdmg=Number(String(offdmg).replace(/,/g,''))||0;
+   off=parseFloat(String(off).replace('%',''))||0;
+   atk=parseInt(atk)||0;
+   att=parseFloat(String(att).replace('%',''))||0;
+
+   players.push({name,raw,rawavg,effavg,offdmg,off,atk,att});
+ }
+ const total=players.reduce((a,b)=>a+b.raw,0);
+ players.forEach(p=>p.c=total?p.raw*100/total:0);
+ players.sort((a,b)=>b.raw-a.raw);
+ info.textContent=`Loaded ${players.length} players`;
+ l.innerHTML='';r.innerHTML='';
+ const max=Math.max(...players.map(p=>p.c),1);
+ players.forEach((p,i)=>{
+   const tr=document.createElement('tr');
+   tr.innerHTML=`<td class=c>${i+1}</td><td>${p.name}</td><td class=c>${p.atk}</td><td class=c>${attBadge(p.att)}</td><td class=r>${fmt(p.rawavg)}</td><td class=r>${fmt(p.effavg)}</td><td class=r>${fmt(p.raw)} (${p.c.toFixed(2)}%)</td><td class=c>${offBadge(p.off,p.offdmg)}</td>`;
+   (i<25?l:r).appendChild(tr);
+ });
+}
+  </script>
+ </body>
+</html>
